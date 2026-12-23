@@ -448,3 +448,20 @@ func TestDailyBudgetHoldsWhenItemCountIsTooLow(t *testing.T) {
 		t.Errorf("YouTube calls = %d, want the 8000-unit budget", n)
 	}
 }
+
+func TestPlaylistCostCapHoldsWhenItemCountIsTooLow(t *testing.T) {
+	items := make([]fakeItem, 2001)
+	for i := range items {
+		items[i] = fakeItem{videoID: fmt.Sprintf("v%d", i), publishedAt: "2024-01-02T03:04:05Z"}
+	}
+	fake := &fakeYouTube{playlists: map[string]fakePlaylist{
+		"PLgrew": {title: "grew", itemCount: 1, items: items},
+	}}
+	code, got := postPlaylist(t, newIntegrationHandler(t, fake), "203.0.113.7", `{"input":"PLgrew"}`)
+	if code != http.StatusRequestEntityTooLarge || got["error"] != "playlist too large to process right now" {
+		t.Errorf("status = %d, error %v; want %d too large", code, got["error"], http.StatusRequestEntityTooLarge)
+	}
+	if n := fake.metaCalls.Load() + fake.itemCalls.Load(); n != 41 {
+		t.Errorf("YouTube calls = %d, want 41", n)
+	}
+}
