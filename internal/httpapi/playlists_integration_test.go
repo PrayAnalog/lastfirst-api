@@ -37,6 +37,7 @@ type fakeYouTube struct {
 	playlists  map[string]fakePlaylist
 	metaStatus int
 	itemStatus int
+	metaCalls  atomic.Int64
 	itemCalls  atomic.Int64
 }
 
@@ -44,6 +45,7 @@ func (f *fakeYouTube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch r.URL.Path {
 	case "/youtube/v3/playlists":
+		f.metaCalls.Add(1)
 		if f.metaStatus != 0 {
 			writeUpstreamError(w, f.metaStatus)
 			return
@@ -385,9 +387,6 @@ func TestCreatePlaylistStopsAtDailyBudget(t *testing.T) {
 	if code != http.StatusTooManyRequests || got["error"] != "daily API quota exhausted, try again after quota resets at midnight Pacific Time" {
 		t.Errorf("196th request: status = %d, error %v; want %d quota error", code, got["error"], http.StatusTooManyRequests)
 	}
-	if n := fake.itemCalls.Load(); n != 7800 {
-		t.Errorf("playlistItems calls = %d, want 7800", n)
-	}
 
 	today, err := time.ParseInLocation(time.DateOnly, day, pacific)
 	if err != nil {
@@ -414,5 +413,38 @@ func TestCreatePlaylistStopsAtDailyBudget(t *testing.T) {
 	hi := int(math.Ceil(midnight.Sub(before).Seconds()))
 	if retryAfter < lo || retryAfter > hi {
 		t.Errorf("Retry-After = %d, want between %d and %d (seconds until midnight Pacific Time)", retryAfter, lo, hi)
+	}
+	if meta, items := fake.metaCalls.Load(), fake.itemCalls.Load(); meta != 196 || items != 7804 {
+		t.Errorf("YouTube calls = %d metadata + %d items, want 196 + 7804 = the 8000-unit budget", meta, items)
+	}
+}
+
+func TestDailyBudgetHoldsWhenItemCountIsTooLow(t *testing.T) {
+	items := make([]fakeItem, 2000)
+	for i := range items {
+		items[i] = fakeItem{videoID: fmt.Sprintf("v%d", i), publishedAt: "2024-01-02T03:04:05Z"}
+	}
+	fake := &fakeYouTube{playlists: map[string]fakePlaylist{
+		"PLgrew": {title: "grew", itemCount: 1, items: items},
+	}}
+	pacific, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().In(pacific).Format(time.DateOnly)
+	h := newIntegrationHandler(t, fake)
+
+	var code int
+	for i := range 196 {
+		code, _ = postPlaylist(t, h, fmt.Sprintf("198.51.100.%d", i), `{"input":"PLgrew"}`)
+	}
+	if time.Now().In(pacific).Format(time.DateOnly) != day {
+		t.Skip("crossed midnight Pacific Time, when the daily budget resets")
+	}
+	if code != http.StatusTooManyRequests {
+		t.Errorf("196th request: status = %d, want %d", code, http.StatusTooManyRequests)
+	}
+	if n := fake.metaCalls.Load() + fake.itemCalls.Load(); n != 8000 {
+		t.Errorf("YouTube calls = %d, want the 8000-unit budget", n)
 	}
 }

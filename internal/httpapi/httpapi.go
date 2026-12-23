@@ -38,6 +38,8 @@ const (
 	ipRefill         = time.Minute
 )
 
+var errBudgetSpent = errors.New("daily API quota exhausted, try again after quota resets at midnight Pacific Time")
+
 type Server struct {
 	yt        *youtube.Client
 	staticDir string
@@ -123,8 +125,26 @@ func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	setPlaylistID(r, id)
 
-	meta, err := s.yt.FetchPlaylistMeta(r.Context(), id)
+	claim := func() error {
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		if ok, wait := s.budget.Reserve(1); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			return errBudgetSpent
+		}
+		return nil
+	}
+
+	var meta *youtube.Playlist
+	err = claim()
+	if err == nil {
+		meta, err = s.yt.FetchPlaylistMeta(r.Context(), id)
+	}
 	switch {
+	case errors.Is(err, errBudgetSpent):
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
 	case errors.Is(err, youtube.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -142,14 +162,12 @@ func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "playlist too large to process right now")
 		return
 	}
-	if ok, wait := s.budget.Reserve(cost); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
-		writeError(w, http.StatusTooManyRequests, "daily API quota exhausted, try again after quota resets at midnight Pacific Time")
-		return
-	}
 
-	items, err := s.yt.FetchPlaylistItems(r.Context(), id)
+	items, err := s.yt.FetchPlaylistItems(r.Context(), id, claim)
 	switch {
+	case errors.Is(err, errBudgetSpent):
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
 	case errors.Is(err, youtube.ErrQuotaExceeded):
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return

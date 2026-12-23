@@ -72,8 +72,12 @@ func (c *Client) FetchPlaylistMeta(ctx context.Context, id string) (*Playlist, e
 	return &Playlist{ID: id, Title: it.Snippet.Title, ChannelTitle: it.Snippet.ChannelTitle, ItemCount: it.ContentDetails.ItemCount}, nil
 }
 
-// FetchPlaylistItems costs one quota unit per PageSize items.
-func (c *Client) FetchPlaylistItems(ctx context.Context, id string) ([]Item, error) {
+// FetchPlaylistItems costs one quota unit per page and calls claim before
+// requesting each one, stopping at the first error it returns.
+func (c *Client) FetchPlaylistItems(ctx context.Context, id string, claim func() error) ([]Item, error) {
+	if err := claim(); err != nil {
+		return nil, err
+	}
 	var items []Item
 	call := c.svc.PlaylistItems.List([]string{"snippet", "contentDetails"}).PlaylistId(id).MaxResults(PageSize)
 	err := call.Pages(ctx, func(page *yt.PlaylistItemListResponse) error {
@@ -83,6 +87,9 @@ func (c *Client) FetchPlaylistItems(ctx context.Context, id string) ([]Item, err
 				item.PublishedAt = &t
 			}
 			items = append(items, item)
+		}
+		if page.NextPageToken != "" {
+			return claim()
 		}
 		return nil
 	})
