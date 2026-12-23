@@ -74,3 +74,11 @@ func TestDailyBudgetRejectsUnreadableFile(t *testing.T) {
 		}
 	}
 }
+
+func TestDailyBudgetRefusesUnsavedUsage(t *testing.T) {
+	b := openBudget(t, filepath.Join(t.TempDir(), "quota"))
+	b.file.Close()
+	if ok, wait := b.Reserve(1); ok || wait <= 0 {
+		t.Errorf("Reserve with an unwritable quota file = %v, %v, want refused with a wait", ok, wait)
+	}
+}

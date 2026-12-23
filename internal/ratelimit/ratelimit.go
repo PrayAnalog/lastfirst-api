@@ -139,22 +139,22 @@ func (b *DailyBudget) load() error {
 			b.used = int(used)
 		}
 	}
-	if err := b.save(); err != nil {
-		return err
-	}
-	return b.file.Sync()
+	return b.save()
 }
 
 func (b *DailyBudget) save() error {
 	if b.file == nil {
 		return nil
 	}
-	_, err := b.file.WriteAt(fmt.Appendf(nil, quotaLine, b.resetAt.Format(time.DateOnly), b.used), 0)
-	return err
+	if _, err := b.file.WriteAt(fmt.Appendf(nil, quotaLine, b.resetAt.Format(time.DateOnly), b.used), 0); err != nil {
+		return err
+	}
+	return b.file.Sync()
 }
 
 // Reserve commits cost units against today's budget and reports whether
-// there was room for them.
+// there was room for them. Units it cannot save are refused, since a restart
+// would grant them again.
 func (b *DailyBudget) Reserve(cost int) (bool, time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -170,6 +170,8 @@ func (b *DailyBudget) Reserve(cost int) (bool, time.Duration) {
 	b.used += cost
 	if err := b.save(); err != nil {
 		log.Printf("save quota usage: %v", err)
+		b.used -= cost
+		return false, time.Minute
 	}
 	return true, 0
 }
