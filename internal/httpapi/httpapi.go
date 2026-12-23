@@ -50,8 +50,8 @@ type Server struct {
 	budget    *ratelimit.DailyBudget
 }
 
-func New(yt *youtube.Client, staticDir string) (*Server, error) {
-	budget, err := ratelimit.NewDailyBudget(dailyQuotaBudget)
+func New(yt *youtube.Client, staticDir, quotaFile string) (*Server, error) {
+	budget, err := ratelimit.NewDailyBudget(dailyQuotaBudget, quotaFile)
 	if err != nil {
 		return nil, err
 	}

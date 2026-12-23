@@ -19,7 +19,7 @@ func TestHandlerSetsSecurityHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(yt, dir)
+	srv, err := New(yt, dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -122,7 +122,7 @@ func newIntegrationHandler(t *testing.T, fake *fakeYouTube) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := httpapi.New(yt, t.TempDir())
+	api, err := httpapi.New(yt, t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

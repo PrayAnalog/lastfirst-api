@@ -50,6 +50,7 @@ until the budget resets.
 | `YT_API_KEY` | — | YouTube Data API v3 key |
 | `ADDR` | `:8080` | HTTP listen address |
 | `STATIC_DIR` | `../frontend/dist` | Directory of built frontend assets to serve |
+| `QUOTA_FILE` | — | File that keeps the day's YouTube quota usage across restarts; unset keeps it in memory only |
 
 ## Development
 

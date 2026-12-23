@@ -5,6 +5,9 @@ services:
     stop_grace_period: 25s
     environment:
       YT_API_KEY: ${YT_API_KEY:?YT_API_KEY is required}
+      QUOTA_FILE: /data/youtube-quota
+    volumes:
+      - app_data:/data
     logging:
       driver: fluentd
       options:
@@ -54,5 +57,6 @@ services:
     logging:
       driver: local
 volumes:
+  app_data:
   caddy_data:
   vlogs_data:

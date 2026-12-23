@@ -6,6 +6,10 @@ package ratelimit
 
 import (
 	"container/list"
+	"fmt"
+	"io"
+	"log"
+	"os"
 	"sync"
 	"time"
 )
@@ -88,14 +92,65 @@ type DailyBudget struct {
 	used    int
 	resetAt time.Time
 	pacific *time.Location
+	file    *os.File
 }
 
-func NewDailyBudget(limit int) (*DailyBudget, error) {
+// quotaLine is the date the budget resets and the units used until then. Its
+// fixed width lets save overwrite it in place.
+const quotaLine = "%s %010d\n"
+
+// NewDailyBudget keeps the day's usage in the file at path, so a restart
+// carries on from it; an empty path keeps usage in memory only.
+func NewDailyBudget(limit int, path string) (*DailyBudget, error) {
 	pacific, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
 		return nil, err
 	}
-	return &DailyBudget{limit: limit, resetAt: nextPacificMidnight(time.Now(), pacific), pacific: pacific}, nil
+	b := &DailyBudget{limit: limit, resetAt: nextPacificMidnight(time.Now(), pacific), pacific: pacific}
+	if path == "" {
+		return b, nil
+	}
+	b.file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.load(); err != nil {
+		b.file.Close()
+		return nil, fmt.Errorf("quota file %s: %w", path, err)
+	}
+	return b, nil
+}
+
+func (b *DailyBudget) load() error {
+	data, err := io.ReadAll(io.LimitReader(b.file, 64))
+	if err != nil {
+		return err
+	}
+	if len(data) > 0 {
+		var reset string
+		var used uint32
+		if _, err := fmt.Sscanf(string(data), quotaLine, &reset, &used); err != nil {
+			return err
+		}
+		if string(data) != fmt.Sprintf(quotaLine, reset, used) {
+			return fmt.Errorf("malformed content %q", data)
+		}
+		if reset == b.resetAt.Format(time.DateOnly) {
+			b.used = int(used)
+		}
+	}
+	if err := b.save(); err != nil {
+		return err
+	}
+	return b.file.Sync()
+}
+
+func (b *DailyBudget) save() error {
+	if b.file == nil {
+		return nil
+	}
+	_, err := b.file.WriteAt(fmt.Appendf(nil, quotaLine, b.resetAt.Format(time.DateOnly), b.used), 0)
+	return err
 }
 
 // Reserve commits cost units against today's budget and reports whether
@@ -113,6 +168,9 @@ func (b *DailyBudget) Reserve(cost int) (bool, time.Duration) {
 		return false, b.resetAt.Sub(now)
 	}
 	b.used += cost
+	if err := b.save(); err != nil {
+		log.Printf("save quota usage: %v", err)
+	}
 	return true, 0
 }
 
