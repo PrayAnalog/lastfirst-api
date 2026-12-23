@@ -1,10 +1,12 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -414,5 +416,51 @@ func TestCreatePlaylistStopsAtDailyBudget(t *testing.T) {
 	hi := int(math.Ceil(midnight.Sub(before).Seconds()))
 	if retryAfter < lo || retryAfter > hi {
 		t.Errorf("Retry-After = %d, want between %d and %d (seconds until midnight Pacific Time)", retryAfter, lo, hi)
+	}
+}
+
+func TestRequestLogCountsYouTubeCalls(t *testing.T) {
+	items := make([]fakeItem, 120)
+	for i := range items {
+		items[i] = fakeItem{videoID: fmt.Sprintf("v%d", i), publishedAt: "2024-01-02T03:04:05Z"}
+	}
+	list := map[string]fakePlaylist{"PLx": {title: "x", itemCount: 120, items: items}}
+	cases := []struct {
+		name  string
+		input string
+		fake  *fakeYouTube
+		want  any
+	}{
+		{"metadata and three pages", "PLx", &fakeYouTube{playlists: list}, 4.0},
+		{"missing playlist", "PLmissing", &fakeYouTube{}, 1.0},
+		{"playlist refused as too large", "PLx", &fakeYouTube{playlists: map[string]fakePlaylist{"PLx": {title: "x", itemCount: 2001}}}, 1.0},
+		{"failed metadata call", "PLx", &fakeYouTube{metaStatus: http.StatusForbidden}, 1.0},
+		{"failed item call", "PLx", &fakeYouTube{playlists: list, itemStatus: http.StatusInternalServerError}, 2.0},
+		{"input refused before any call", "WL", &fakeYouTube{}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newIntegrationHandler(t, tc.fake)
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			postPlaylist(t, h, "203.0.113.7", `{"input":"`+tc.input+`"}`)
+
+			var got []any
+			for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+				var rec map[string]any
+				if err := json.Unmarshal([]byte(line), &rec); err != nil {
+					t.Fatalf("log line %q is not JSON: %v", line, err)
+				}
+				if rec["msg"] == "request" {
+					got = append(got, rec["youtube_calls"])
+				}
+			}
+			if want := []any{tc.want}; !reflect.DeepEqual(got, want) {
+				t.Errorf("youtube_calls = %v, want %v", got, want)
+			}
+		})
 	}
 }

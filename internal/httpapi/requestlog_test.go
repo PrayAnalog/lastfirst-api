@@ -83,6 +83,9 @@ func TestHandlerLogsEachRequest(t *testing.T) {
 			t.Errorf("record %d: missing duration_ms", i)
 		}
 	}
+	if v, ok := got[0]["youtube_calls"]; ok {
+		t.Errorf("record 0: youtube_calls = %v, want absent for a request canceled before any call", v)
+	}
 	if _, ok := got[1]["playlist_id"]; ok {
 		t.Errorf("record 1: playlist_id = %v, want absent for unparsed input", got[1]["playlist_id"])
 	}
