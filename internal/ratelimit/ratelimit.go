@@ -8,7 +8,6 @@ import (
 	"container/list"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"sync"
 	"time"
@@ -132,6 +131,9 @@ func (b *DailyBudget) load() error {
 		if _, err := fmt.Sscanf(string(data), quotaLine, &reset, &used); err != nil {
 			return err
 		}
+		if _, err := time.Parse(time.DateOnly, reset); err != nil {
+			return err
+		}
 		if string(data) != fmt.Sprintf(quotaLine, reset, used) {
 			return fmt.Errorf("malformed content %q", data)
 		}
@@ -153,9 +155,9 @@ func (b *DailyBudget) save() error {
 }
 
 // Reserve commits cost units against today's budget and reports whether
-// there was room for them. Units it cannot save are refused, since a restart
-// would grant them again.
-func (b *DailyBudget) Reserve(cost int) (bool, time.Duration) {
+// there was room for them. Units it cannot save are refused with an error,
+// since a restart would grant them again.
+func (b *DailyBudget) Reserve(cost int) (bool, time.Duration, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -165,15 +167,14 @@ func (b *DailyBudget) Reserve(cost int) (bool, time.Duration) {
 		b.resetAt = nextPacificMidnight(now, b.pacific)
 	}
 	if b.used+cost > b.limit {
-		return false, b.resetAt.Sub(now)
+		return false, b.resetAt.Sub(now), nil
 	}
 	b.used += cost
 	if err := b.save(); err != nil {
-		log.Printf("save quota usage: %v", err)
 		b.used -= cost
-		return false, time.Minute
+		return false, 0, fmt.Errorf("save quota usage: %w", err)
 	}
-	return true, 0
+	return true, 0, nil
 }
 
 func nextPacificMidnight(t time.Time, loc *time.Location) time.Time {
