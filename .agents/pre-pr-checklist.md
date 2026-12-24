@@ -203,7 +203,18 @@ otherwise). Run both the new and the old expression against each form before
 pushing. #149 drew three review rounds, one per form it
 had missed.
 
-## 14. Answer each review round in the thread
+## 14. Check every failure of a state file
+
+Applies to `cmd/` and `internal/`.
+
+When the diff keeps state in a file, check each of these before pushing: a
+crash mid-write leaves the old record whole (temp file, sync, rename); an
+existing empty, truncated or invalid file is an error, not zero; the read is
+bounded; a failed save is reported apart from an exhausted limit. After
+rewriting the code, list every guard the old version had and point at where
+each one still holds. #186 drew three review rounds for these.
+
+## 15. Answer each review round in the thread
 
 Sort the findings as `ship-change` step 6 does: ask before a fix that needs new
 state, permissions or triggers, decline accepted risks with the sequence they
