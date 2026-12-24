@@ -38,6 +38,11 @@ const (
 	ipRefill         = time.Minute
 )
 
+var (
+	errBudgetSpent      = errors.New("daily API quota exhausted, try again after quota resets at midnight Pacific Time")
+	errPlaylistTooLarge = errors.New("playlist too large to process right now")
+)
+
 type Server struct {
 	yt        *youtube.Client
 	staticDir string
@@ -123,8 +128,31 @@ func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	setPlaylistID(r, id)
 
-	meta, err := s.yt.FetchPlaylistMeta(r.Context(), id)
+	claimed := 0
+	claim := func() error {
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		if claimed == maxPlaylistCost {
+			return errPlaylistTooLarge
+		}
+		if ok, wait := s.budget.Reserve(1); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			return errBudgetSpent
+		}
+		claimed++
+		return nil
+	}
+
+	var meta *youtube.Playlist
+	err = claim()
+	if err == nil {
+		meta, err = s.yt.FetchPlaylistMeta(r.Context(), id)
+	}
 	switch {
+	case errors.Is(err, errBudgetSpent):
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
 	case errors.Is(err, youtube.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -139,17 +167,18 @@ func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 	pages := (meta.ItemCount + youtube.PageSize - 1) / youtube.PageSize
 	cost := int(1 + pages)
 	if cost > maxPlaylistCost {
-		writeError(w, http.StatusRequestEntityTooLarge, "playlist too large to process right now")
-		return
-	}
-	if ok, wait := s.budget.Reserve(cost); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
-		writeError(w, http.StatusTooManyRequests, "daily API quota exhausted, try again after quota resets at midnight Pacific Time")
+		writeError(w, http.StatusRequestEntityTooLarge, errPlaylistTooLarge.Error())
 		return
 	}
 
-	items, err := s.yt.FetchPlaylistItems(r.Context(), id)
+	items, err := s.yt.FetchPlaylistItems(r.Context(), id, claim)
 	switch {
+	case errors.Is(err, errPlaylistTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	case errors.Is(err, errBudgetSpent):
+		writeError(w, http.StatusTooManyRequests, err.Error())
+		return
 	case errors.Is(err, youtube.ErrQuotaExceeded):
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
