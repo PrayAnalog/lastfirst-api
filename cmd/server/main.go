@@ -30,7 +30,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	srv, err := httpapi.New(yt, cfg.StaticDir)
+	srv, err := httpapi.New(yt, cfg.StaticDir, cfg.QuotaFile)
 	if err != nil {
 		log.Fatal(err)
 	}

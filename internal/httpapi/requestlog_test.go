@@ -28,7 +28,7 @@ func newTestHandler(t *testing.T) http.Handler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(yt, t.TempDir())
+	srv, err := New(yt, t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

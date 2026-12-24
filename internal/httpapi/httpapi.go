@@ -50,8 +50,8 @@ type Server struct {
 	budget    *ratelimit.DailyBudget
 }
 
-func New(yt *youtube.Client, staticDir string) (*Server, error) {
-	budget, err := ratelimit.NewDailyBudget(dailyQuotaBudget)
+func New(yt *youtube.Client, staticDir, quotaFile string) (*Server, error) {
+	budget, err := ratelimit.NewDailyBudget(dailyQuotaBudget, quotaFile)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,11 @@ func (s *Server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 		if claimed == maxPlaylistCost {
 			return errPlaylistTooLarge
 		}
-		if ok, wait := s.budget.Reserve(1); !ok {
+		ok, wait, err := s.budget.Reserve(1)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
 			return errBudgetSpent
 		}
