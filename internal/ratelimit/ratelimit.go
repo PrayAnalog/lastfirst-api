@@ -8,6 +8,7 @@ import (
 	"container/list"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -116,10 +117,15 @@ func NewDailyBudget(limit int, path string) (*DailyBudget, error) {
 }
 
 func (b *DailyBudget) load() error {
-	data, err := os.ReadFile(b.path)
+	f, err := os.Open(b.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return b.save()
 	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 64))
 	if err != nil {
 		return err
 	}

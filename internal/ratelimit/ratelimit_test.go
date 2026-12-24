@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -111,5 +112,25 @@ func TestDailyBudgetReplacesFileWithoutTouchingOldRecord(t *testing.T) {
 	}
 	if string(after) != string(before) {
 		t.Errorf("saving rewrote the previous record in place: %q became %q", before, after)
+	}
+}
+
+func TestDailyBudgetRejectsOversizedFileWithoutReadingItAll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota")
+	if err := os.WriteFile(path, []byte("2024-01-02 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, 64<<20); err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := NewDailyBudget(10, path)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Error("oversized file was accepted")
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 8<<20 {
+		t.Errorf("reading a 64 MiB file allocated %d bytes", n)
 	}
 }
