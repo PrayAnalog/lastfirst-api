@@ -208,9 +208,9 @@ had missed.
 Applies to `cmd/` and `internal/`.
 
 When the diff keeps state in a file, check each of these before pushing: a
-crash mid-write leaves the old record whole (temp file, sync, rename); an
-existing empty, truncated or invalid file is an error, not zero; the read is
-bounded; a failed save is reported apart from an exhausted limit. After
+crash mid-write leaves the old record whole (temp file, sync, rename, directory
+sync); an existing empty, truncated or invalid file is an error, not zero; the
+read is bounded; a failed save is reported apart from an exhausted limit. After
 rewriting the code, list every guard the old version had and point at where
 each one still holds. #186 drew three review rounds for these.
 
