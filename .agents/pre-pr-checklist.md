@@ -102,9 +102,10 @@ the signal).
 Two far sides are easy to miss. A limit the application enforces — body size,
 request duration — is enforced first by Caddy when Caddy's limit is tighter,
 and clients then get Caddy's answer instead of the application's. And state
-kept in process memory — the daily budget, the per-IP limiter — is multiplied
-by every app container alive at once; keep the one-container rule in
-`AGENTS.md` **Production boundaries** true for every change to `deploy/`.
+owned by one process — the daily budget, whose file has no cross-process lock,
+and the per-IP limiter — is multiplied by every app container alive at once;
+keep the one-container rule in `AGENTS.md` **Production boundaries** true for
+every change to `deploy/`.
 
 ## 6. Re-read the authoring rules for the paths touched
 

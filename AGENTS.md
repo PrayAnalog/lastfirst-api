@@ -57,9 +57,9 @@ between independently triggered events, not only the intended success path.
 - Guard mutable state reached by concurrent handlers and give every goroutine or
   acquired resource an explicit owner and termination path.
 - Reserve quota before each billable call. Count attempted calls at the API
-  boundary instead of inferring them from returned data; settle unused capacity
-  on every exit path, and never release an old-period reservation into a new
-  quota period.
+  boundary instead of inferring them from returned data; claim one unit
+  immediately before each call, and do not refund a call that may have been
+  billed.
 - Configure HTTP server and client timeouts deliberately. For lifecycle changes,
   inspect the app, `Dockerfile`, `deploy/docker-compose.yml`, and
   `deploy/caddy/Caddyfile` together; wait for both the listener and in-flight
