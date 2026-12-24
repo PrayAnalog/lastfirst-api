@@ -6,9 +6,10 @@ package ratelimit
 
 import (
 	"container/list"
+	"errors"
 	"fmt"
-	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -91,12 +92,11 @@ type DailyBudget struct {
 	used    int
 	resetAt time.Time
 	pacific *time.Location
-	file    *os.File
+	path    string
 }
 
-// quotaLine is the date the budget resets and the units used until then. Its
-// fixed width lets save overwrite it in place.
-const quotaLine = "%s %010d\n"
+// quotaLine is the date the budget resets and the units used until then.
+const quotaLine = "%s %d\n"
 
 // NewDailyBudget keeps the day's usage in the file at path, so a restart
 // carries on from it; an empty path keeps usage in memory only.
@@ -105,53 +105,65 @@ func NewDailyBudget(limit int, path string) (*DailyBudget, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &DailyBudget{limit: limit, resetAt: nextPacificMidnight(time.Now(), pacific), pacific: pacific}
+	b := &DailyBudget{limit: limit, resetAt: nextPacificMidnight(time.Now(), pacific), pacific: pacific, path: path}
 	if path == "" {
 		return b, nil
 	}
-	b.file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, err
-	}
 	if err := b.load(); err != nil {
-		b.file.Close()
 		return nil, fmt.Errorf("quota file %s: %w", path, err)
 	}
 	return b, nil
 }
 
 func (b *DailyBudget) load() error {
-	data, err := io.ReadAll(io.LimitReader(b.file, 64))
+	data, err := os.ReadFile(b.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return b.save()
+	}
 	if err != nil {
 		return err
 	}
-	if len(data) > 0 {
-		var reset string
-		var used uint32
-		if _, err := fmt.Sscanf(string(data), quotaLine, &reset, &used); err != nil {
-			return err
-		}
-		if _, err := time.Parse(time.DateOnly, reset); err != nil {
-			return err
-		}
-		if string(data) != fmt.Sprintf(quotaLine, reset, used) {
-			return fmt.Errorf("malformed content %q", data)
-		}
-		if reset == b.resetAt.Format(time.DateOnly) {
-			b.used = int(used)
-		}
+	var reset string
+	var used uint32
+	if _, err := fmt.Sscanf(string(data), quotaLine, &reset, &used); err != nil {
+		return err
+	}
+	if _, err := time.Parse(time.DateOnly, reset); err != nil {
+		return err
+	}
+	if string(data) != fmt.Sprintf(quotaLine, reset, used) {
+		return fmt.Errorf("malformed content %q", data)
+	}
+	if reset == b.resetAt.Format(time.DateOnly) {
+		b.used = int(used)
 	}
 	return b.save()
 }
 
+// save replaces the file through a rename, so an interrupted save leaves the
+// previous record whole.
 func (b *DailyBudget) save() error {
-	if b.file == nil {
+	if b.path == "" {
 		return nil
 	}
-	if _, err := b.file.WriteAt(fmt.Appendf(nil, quotaLine, b.resetAt.Format(time.DateOnly), b.used), 0); err != nil {
+	tmp := b.path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return b.file.Sync()
+	_, err = fmt.Fprintf(f, quotaLine, b.resetAt.Format(time.DateOnly), b.used)
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, b.path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(b.path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 // Reserve commits cost units against today's budget and reports whether

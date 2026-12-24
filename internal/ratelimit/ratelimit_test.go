@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -55,7 +56,7 @@ func TestDailyBudgetSurvivesRestart(t *testing.T) {
 
 func TestDailyBudgetIgnoresUsageFromAnotherDay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "quota")
-	if err := os.WriteFile(path, []byte("2024-01-02 0000000010\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("2024-01-02 10\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _, _ := openBudget(t, path).Reserve(10); !ok {
@@ -65,7 +66,7 @@ func TestDailyBudgetIgnoresUsageFromAnotherDay(t *testing.T) {
 
 func TestDailyBudgetRejectsUnreadableFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "quota")
-	for _, data := range []string{"garbage", "2024-01-02 -5\n", "2024-01-02 0000", "2024-99-99 0000000001\n"} {
+	for _, data := range []string{"", "garbage", "2024-01-02 -5\n", "2024-01-02 10", "2024-99-99 1\n"} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -76,9 +77,39 @@ func TestDailyBudgetRejectsUnreadableFile(t *testing.T) {
 }
 
 func TestDailyBudgetRefusesUnsavedUsage(t *testing.T) {
-	b := openBudget(t, filepath.Join(t.TempDir(), "quota"))
-	b.file.Close()
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := openBudget(t, filepath.Join(dir, "quota"))
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 	if ok, _, err := b.Reserve(1); ok || err == nil {
 		t.Errorf("Reserve with an unwritable quota file = %v, %v, want refused with an error", ok, err)
+	}
+}
+
+func TestDailyBudgetReplacesFileWithoutTouchingOldRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "quota")
+	b := openBudget(t, path)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if ok, _, err := b.Reserve(1); !ok || err != nil {
+		t.Fatalf("Reserve(1) = %v, %v", ok, err)
+	}
+	after, err := io.ReadAll(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Errorf("saving rewrote the previous record in place: %q became %q", before, after)
 	}
 }
