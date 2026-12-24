@@ -6,8 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"ytreverse/internal/youtube"
 )
 
 const maxLoggedField = 256
@@ -15,7 +18,8 @@ const maxLoggedField = 256
 type requestLogKey struct{}
 
 type requestLog struct {
-	playlistID string
+	playlistID   string
+	youtubeCalls atomic.Int64
 }
 
 type statusWriter struct {
@@ -53,7 +57,8 @@ func logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &requestLog{}
 		sw := &statusWriter{ResponseWriter: w}
-		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), requestLogKey{}, rec)))
+		ctx := context.WithValue(r.Context(), requestLogKey{}, rec)
+		next.ServeHTTP(sw, r.WithContext(youtube.WithCallCounter(ctx, &rec.youtubeCalls)))
 
 		status := sw.status
 		if status == 0 {
@@ -68,6 +73,9 @@ func logRequests(next http.Handler) http.Handler {
 		}
 		if rec.playlistID != "" {
 			attrs = append(attrs, "playlist_id", clip(rec.playlistID))
+		}
+		if n := rec.youtubeCalls.Load(); n > 0 {
+			attrs = append(attrs, "youtube_calls", n)
 		}
 		slog.Info("request", attrs...)
 	})

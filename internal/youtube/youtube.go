@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/api/googleapi"
@@ -43,7 +44,16 @@ type apiKeyTransport struct {
 	key string
 }
 
+type callCounterKey struct{}
+
+func WithCallCounter(ctx context.Context, n *atomic.Int64) context.Context {
+	return context.WithValue(ctx, callCounterKey{}, n)
+}
+
 func (t apiKeyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if n, ok := req.Context().Value(callCounterKey{}).(*atomic.Int64); ok && req.Context().Err() == nil {
+		n.Add(1)
+	}
 	req = req.Clone(req.Context())
 	req.Header.Set("X-Goog-Api-Key", t.key)
 	return http.DefaultTransport.RoundTrip(req)
