@@ -84,7 +84,13 @@ func readModule(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
-		if !strings.HasSuffix(relative, ".go") {
+		if entry.Type()&fs.ModeSymlink != 0 {
+			target, err := os.Stat(file)
+			if err == nil && target.IsDir() && !skipped(entry.Name()) {
+				return fmt.Errorf("%s: a symlink to a directory is not checked, move the package here", relative)
+			}
+		}
+		if !strings.HasSuffix(relative, ".go") || skipped(entry.Name()) {
 			return nil
 		}
 		content, err := os.ReadFile(file)
