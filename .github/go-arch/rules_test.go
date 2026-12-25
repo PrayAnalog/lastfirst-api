@@ -38,6 +38,10 @@ func TestViolations(t *testing.T) {
 		{"feature over the limit", map[string]string{"main.go": "package main", "internal/order/order.go": "package order" + lines(2001)}, []string{"size internal/order"}},
 		{"generator script", map[string]string{"main.go": "package main", "internal/order/order.go": "package order", "internal/order/gen.go": "//go:build ignore\n\npackage main"}, nil},
 		{"generator script with another tag", map[string]string{"main.go": "package main", "internal/order/order.go": "package order", "internal/order/gen.go": "//go:build ignore && tools\n\npackage main"}, nil},
+		{"generator script with a plus build line", map[string]string{"main.go": "package main", "internal/order/order.go": "package order", "internal/order/gen.go": "// +build ignore\n// +build tools\n\npackage main"}, nil},
+		{"plus build line next to the package clause", map[string]string{"main.go": "package main", "order/order.go": "// +build ignore\npackage order"}, []string{"layout order"}},
+		{"plus build line replaced by go:build", map[string]string{"main.go": "package main", "order/order.go": "// +build ignore\n\n//go:build linux || !linux\n\npackage order"}, []string{"layout order"}},
+		{"last line without a newline", map[string]string{"main.go": "package main" + lines(500) + "var x int"}, []string{"size ."}},
 		{"platform file", map[string]string{"main.go": "package main", "order/order.go": "//go:build !linux\n\npackage order"}, []string{"layout order"}},
 		{"import from a skipped directory", map[string]string{
 			"main.go":                 "package main",

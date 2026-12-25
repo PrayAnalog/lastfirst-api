@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -67,9 +68,15 @@ func readModule(dir string) (map[string][]byte, error) {
 			if file == dir {
 				return nil
 			}
-			_, err := os.Stat(filepath.Join(file, "go.mod"))
-			if err == nil || skipped(entry.Name()) {
+			if skipped(entry.Name()) {
 				return filepath.SkipDir
+			}
+			_, err := os.Stat(filepath.Join(file, "go.mod"))
+			if err == nil {
+				return filepath.SkipDir
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
 			}
 			return nil
 		}

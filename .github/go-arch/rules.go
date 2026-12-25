@@ -52,6 +52,9 @@ func violations(module string, files map[string][]byte) (map[string]string, erro
 		}
 		p.main = p.main || parsed.Name.Name == "main"
 		p.lines += bytes.Count(source, []byte("\n"))
+		if !bytes.HasSuffix(source, []byte("\n")) {
+			p.lines++
+		}
 		for _, spec := range parsed.Imports {
 			imported, _ := strconv.Unquote(spec.Path.Value)
 			p.imports[imported] = true
@@ -118,20 +121,35 @@ func violations(module string, files map[string][]byte) (map[string]string, erro
 }
 
 func ignored(file *ast.File) bool {
+	var plusBuild []constraint.Expr
 	for _, group := range file.Comments {
+		if group.Pos() > file.Package {
+			break
+		}
 		for _, comment := range group.List {
-			if comment.Pos() > file.Package || !constraint.IsGoBuild(comment.Text) {
+			goBuild := constraint.IsGoBuild(comment.Text)
+			if !goBuild && (group == file.Doc || !constraint.IsPlusBuild(comment.Text)) {
 				continue
 			}
 			expression, err := constraint.Parse(comment.Text)
 			if err != nil {
 				return false
 			}
-			return expression.Eval(func(string) bool { return true }) &&
-				!expression.Eval(func(tag string) bool { return tag != "ignore" })
+			if goBuild {
+				return needsIgnore(expression)
+			}
+			plusBuild = append(plusBuild, expression)
 		}
 	}
-	return false
+	return needsIgnore(plusBuild...)
+}
+
+func needsIgnore(expressions ...constraint.Expr) bool {
+	builds := func(enabled func(tag string) bool) bool {
+		return !slices.ContainsFunc(expressions, func(expression constraint.Expr) bool { return !expression.Eval(enabled) })
+	}
+	return builds(func(string) bool { return true }) &&
+		!builds(func(tag string) bool { return tag != "ignore" })
 }
 
 func nested(segments []string) bool {

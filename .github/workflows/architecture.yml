@@ -17,6 +17,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .github/go-arch/go.mod
       - run: go test ./...
       - run: go run . ../..
